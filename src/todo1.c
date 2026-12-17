@@ -17,6 +17,7 @@
 #include <string.h>
 #include <unistd.h>
 #include <sys/wait.h>
+#include <ctype.h>
 
 #define MAX_LINE 1024
 #define MAX_ARGS 64
@@ -36,55 +37,51 @@
  */
 int split_line(char *line, char *argv[])
 {
-    /* 你的代码 */
-	/*
-		2026年12月14日14:51:49
-		1.思路：从左往右遍历字符串，for，i从0到n，或者while，条件是当前字符不为null
-		2.找到空格后（空格的ascii码，或者line == ' '），把index到i放到argv[j]中，index和j一开始等于0，index=i，j++
-		3.经过这个过程之后，argv[0]到argv[j]就是所有空格分开的参数了
-	*/
-	char *index = line;
-	int argv_count = 0;
-	int offset;
-	int len;
+    /* ===== 参考实现（2026-12-16，终审版） =====
+     * 手写初版已保存在 src/todo1-手写初版.c 和 git 历史中。
+     *
+     * 设计：以 token 为中心 + 原地切分（in-place），零 malloc。
+     * 循环不变式：每次进入循环体时，p 之后第一个非空格字符
+     *            就是下一个参数的开头（或已到达行尾）。
+     * 与 glibc strtok 算法一致（见 string/strtok.c），
+     * 但无内部静态状态，天然可重入。
+     */
+    int argc = 0;
+    char *p = line;
 
-	size_t n = strlen(line);
-	if (n > 0 && line[n - 1] == '\n') // 最后一个【有效字符】
-	{
-			line[n - 1] = '\0';
-	}
+    /* 去掉行尾换行符：fgets 会把 '\n' 读进来 */
+    size_t n = strlen(line);
+    if (n > 0 && line[n - 1] == '\n')
+        line[n - 1] = '\0';
 
-	while (*index != '\0')
-	{
-		if(*index == ' ') //找到第一个参数了
-		{
-			offset = index - line;
-			len = offset + 1;
-			char *sub = malloc(offset + 1); // 给'\0'空间
-			memcpy(sub, line, len - 1); //不需要空格
-			sub[len - 1] = '\0';
-			line = index + 1;
-			argv[argv_count] = sub;
-			argv_count++;
+    while (*p != '\0') {
+        /* 第 1 步：跳过所有空格（消化行首/连续/行尾空格） */
+        while (isspace((unsigned char)*p))
+            p++;
+
+        /* 第 2 步：后面没东西了（消化空行、纯空格行） */
+        if (*p == '\0')
+            break;
+
+		/* 第 3 步：存参数（留一个位置给结尾的 NULL） */
+		if (argc < MAX_ARGS - 1) {
+			argv[argc++] = p;
 		}
-		index++;
-	}
-	/* 还有最后一个没处理 */
-	offset = index - line;
+		/* 满了就丢弃后续参数：静默截断，但绝不越界 */
 
-	if(offset > 0)
-	{	
-		len = offset + 1;
-		char *sub = malloc(offset + 1);
-		memcpy(sub, line, len - 1);
-		sub[len - 1] = '\0';
-		argv[argv_count] = sub;
-	}
+        /* 第 4 步：走到参数结尾（空格或 '\0'） */
+        while (*p != '\0' && !isspace((unsigned char)*p))
+            p++;
 
-	argv_count++; 
-	argv[argv_count] = NULL; //给最后一个参数赋值为NULL
+        /* 第 5 步：原地封口——把空格改成 '\0'，token 独立成串 */
+        if (isspace((unsigned char)*p)) {
+            *p = '\0';
+            p++;
+        }
+    }
 
- 	return argv_count;
+    argv[argc] = NULL;   /* execvp 依赖这个 NULL 判断参数结束 */
+    return argc;
 }
 
 
@@ -166,6 +163,11 @@ int main(void)
         /* ---- 你的主流程（TODO 1 完成后启用） ---- */
     
         int argc = split_line(line, argv);
+        /* 调试验证用（TODO 1 验收后删除）：
+           [ ] 括号让空格、换行等不可见字符现形 */
+        printf("argc = %d\n", argc);
+        for (int i = 0; argv[i] != NULL; i++)
+            printf("argv[%d] = [%s]\n", i, argv[i]);
         if (argc == 0) continue;
     
         if (is_builtin(argv)) continue;
